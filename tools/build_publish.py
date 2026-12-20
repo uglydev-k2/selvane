@@ -23,13 +23,8 @@ for f,p in [('three.min.js','build/'),('Sky.js','examples/js/objects/'),('Water.
     rep(f'<script src="vendor/{f}"></script>',f'<script src="{B}{p}{f}"></script>')
 rep('<script src="vendor/GLTFLoader.js"></script>\n','');rep('<script src="vendor/RGBELoader.js"></script>\n','')
 # no binary assets: no scanned props, lighting from the sky photo
-rep(",GL=new THREE.GLTFLoader(LM),RL=new THREE.RGBELoader(LM).setDataType(THREE.FloatType)","")
-rep("  ['shrub_02','rock_09','potted_plant_04','modern_arm_chair_01','throw_pillows_01','ceramic_vase_01'].forEach(n=>GL.load(`assets/models/${n}/${n}.gltf`,g=>A.models[n]=g.scene));\n","")
-rep("  RL.load('assets/sky/kloppenheim_06_puresky_1k.hdr',t=>A.hdr=t);\n","")
-rep("const place=(name,x,y,z,height,ry=0)=>{const o=A.models[name].clone(true);","const place=(name,x,y,z,height,ry=0)=>{if(!A.models[name])return null;const o=A.models[name].clone(true);")
-rep("const scatter=(name,N,pick,cast=false)=>{const src=A.models[name];","const scatter=(name,N,pick,cast=false)=>{const src=A.models[name];if(!src)return;")
-i=s.index("  const YAW=(()=>{");j=s.index("elev:Math.max(.035,Math.asin(dir.y))}})();")+len("elev:Math.max(.035,Math.asin(dir.y))}})();")
-s=s[:i]+"  const YAW={yaw:-1.4728,elev:.0828}; // the sun's place in the sky photo, measured once from the HDR"+s[j:]
-rep("new THREE.MeshBasicMaterial({map:A.hdr,side:THREE.BackSide})","new THREE.MeshBasicMaterial({map:A.photo,side:THREE.BackSide})")
-assert 'A.hdr' not in s and 'GLTFLoader' not in s and 'vendor/three' not in s
+rep(",GL=new THREE.GLTFLoader(),RL=new THREE.RGBELoader().setDataType(THREE.FloatType)","")
+rep("  ['shrub_02','rock_09','potted_plant_04','modern_arm_chair_01','throw_pillows_01','ceramic_vase_01'].forEach(n=>fetchWithRetry(GL,`assets/models/${n}/${n}.gltf`,g=>A.models[n]=g.scene,()=>{}));\n","")
+rep("  fetchWithRetry(RL,'assets/sky/kloppenheim_06_puresky_1k.hdr',t=>A.hdr=t,()=>{});\n","")
+assert 'GLTFLoader' not in s and 'RGBELoader' not in s and 'puresky_1k.hdr' not in s and 'assets/models' not in s and 'vendor/three' not in s
 open(out+'/index.html','w').write(s);print('ok')

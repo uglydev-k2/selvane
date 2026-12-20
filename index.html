@@ -432,17 +432,31 @@ try{gl=!!window.THREE&&!!THREE.Water&&!!THREE.EffectComposer&&!!document.createE
 
 /* ================================ ASSETS ================================ */
 function loadAssets(){
+  // Each file is tried three times (now, after 1 s, after 3 s). A file that still fails gets a stand-in
+  // (a flat colour, a drawn sky, or no prop at all), so one dropped download never costs the whole flight.
   const LM=new THREE.LoadingManager(),pct=$('#lpct');
   LM.onProgress=(u,l,t)=>{pct.textContent=`${Math.round(l/t*100)}%`};
-  const TL=new THREE.TextureLoader(LM),GL=new THREE.GLTFLoader(LM),RL=new THREE.RGBELoader(LM).setDataType(THREE.FloatType);
+  const IL=new THREE.ImageLoader(),GL=new THREE.GLTFLoader(),RL=new THREE.RGBELoader().setDataType(THREE.FloatType);
+  const WAIT=[1000,3000];
+  const fetchWithRetry=(loader,url,ok,fail)=>{LM.itemStart(url);
+    const go=n=>loader.load(url,v=>{ok(v);LM.itemEnd(url)},undefined,()=>{
+      if(n<WAIT.length)setTimeout(()=>go(n+1),WAIT[n]);else{console.warn('Could not load',url,'so the scene goes on without it');fail();LM.itemEnd(url)}});
+    go(0)};
+  const flat=css=>{const c=document.createElement('canvas');c.width=c.height=4;const x=c.getContext('2d');x.fillStyle=css;x.fillRect(0,0,4,4);return c};
+  const drawnSky=()=>{const c=document.createElement('canvas');c.width=512;c.height=256;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,256);
+    [[0,'#5d86b8'],[.42,'#a9c3dd'],[.49,'#f2d6a8'],[.5,'#c9b49a'],[.56,'#7f96ad'],[1,'#2e4259']].forEach(([o,c])=>g.addColorStop(o,c));x.fillStyle=g;x.fillRect(0,0,512,256);return c};
+  const loadTex=(url,stand,setup)=>{const t=new THREE.Texture();setup(t);
+    fetchWithRetry(IL,url,img=>{t.image=img;t.needsUpdate=true},()=>{t.image=stand();t.needsUpdate=true});return t};
   const A={tex:{},models:{}};
   const texNames=['cliff_side_diff','aerial_grass_rock_diff','white_rough_plaster_diff','white_rough_plaster_nor','white_rough_plaster_rough','concrete_wall_008_diff','concrete_wall_008_nor','concrete_wall_008_rough','white_sandstone_blocks_02_diff','white_sandstone_blocks_02_nor','white_sandstone_blocks_02_rough','large_floor_tiles_02_diff','large_floor_tiles_02_nor','large_floor_tiles_02_rough','marble_mosaic_tiles_diff','marble_mosaic_tiles_nor','wood_floor_diff','wood_floor_nor','wood_floor_rough','rough_linen_diff','rough_linen_nor','palm_tree_bark_diff','palm_tree_bark_nor','oak_veneer_01_diff','oak_veneer_01_nor','oak_veneer_01_rough'];
-  texNames.forEach(n=>{A.tex[n]=TL.load(`assets/tex/${n}.webp`,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(n.endsWith('_diff')&&!n.startsWith('cliff')&&!n.startsWith('aerial'))t.encoding=THREE.sRGBEncoding;t.needsUpdate=true})});
-  ['shrub_02','rock_09','potted_plant_04','modern_arm_chair_01','throw_pillows_01','ceramic_vase_01'].forEach(n=>GL.load(`assets/models/${n}/${n}.gltf`,g=>A.models[n]=g.scene));
-  RL.load('assets/sky/kloppenheim_06_puresky_1k.hdr',t=>A.hdr=t);
-  A.photo=TL.load('assets/sky/kloppenheim_06_puresky.webp',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=8});
-  A.water=TL.load('vendor/waternormals.jpg',t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping});
-  return new Promise((res,rej)=>{LM.onLoad=()=>res(A);LM.onError=u=>console.warn('missing',u)})}
+  texNames.forEach(n=>{const srgb=n.endsWith('_diff')&&!n.startsWith('cliff')&&!n.startsWith('aerial');
+    const stand=()=>flat(n.endsWith('_nor')?'rgb(128,128,255)':n.endsWith('_rough')?'rgb(200,200,200)':n.startsWith('cliff')?'#b98a5c':n.startsWith('aerial')?'#7d7a45':'#b9b2a6');
+    A.tex[n]=loadTex(`assets/tex/${n}.webp`,stand,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.encoding=THREE.sRGBEncoding})});
+  ['shrub_02','rock_09','potted_plant_04','modern_arm_chair_01','throw_pillows_01','ceramic_vase_01'].forEach(n=>fetchWithRetry(GL,`assets/models/${n}/${n}.gltf`,g=>A.models[n]=g.scene,()=>{}));
+  fetchWithRetry(RL,'assets/sky/kloppenheim_06_puresky_1k.hdr',t=>A.hdr=t,()=>{});
+  A.photo=loadTex('assets/sky/kloppenheim_06_puresky.webp',drawnSky,t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=8});
+  A.water=loadTex('vendor/waternormals.jpg',()=>flat('rgb(128,128,255)'),t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping});
+  return new Promise(res=>{LM.onLoad=()=>res(A)})}
 
 /* ================================ WORLD ================================ */
 function initWorld(A){
@@ -471,23 +485,18 @@ function initWorld(A){
   const rbox=(w,h,d,rad,mat,x,y,z,par)=>add(new THREE.Mesh(new THREE.RoundedBoxGeometry(w,h,d,4,rad),mat),x,y,z,par);
   const plane=(w,h,mat,tile)=>{const g=new THREE.PlaneGeometry(w,h);if(tile){const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w/tile,uv.getY(i)*h/tile)}return new THREE.Mesh(g,mat)};
   const fit=(obj,height)=>{const b=new THREE.Box3().setFromObject(obj),sz=b.getSize(new THREE.Vector3());obj.scale.multiplyScalar(height/sz.y);return obj};
-  const place=(name,x,y,z,height,ry=0)=>{const o=A.models[name].clone(true);o.rotation.y=ry;fit(o,height);o.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(o);o.position.set(x,y-b.min.y,z);o.traverse(m=>{if(m.isMesh){m.castShadow=m.receiveShadow=true}});s.add(o);return o};
+  const place=(name,x,y,z,height,ry=0)=>{if(!A.models[name])return null;const o=A.models[name].clone(true);o.rotation.y=ry;fit(o,height);o.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(o);o.position.set(x,y-b.min.y,z);o.traverse(m=>{if(m.isMesh){m.castShadow=m.receiveShadow=true}});s.add(o);return o};
   const shadowTex=tex(cvs(128,128,(x,w,h)=>{const g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(0,0,0,.85)');g.addColorStop(.55,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,w,h)}),[1,1],false);
   const contact=(x,y,z,w,d,o=.55)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,opacity:o,depthWrite:false,color:0x000000}));m.rotation.x=-Math.PI/2;m.position.set(x,y+.012,z);m.renderOrder=1;s.add(m);return m};
 
   /* ---- sky: a photographed sunset for the flight, a simulated sky for the day ---- */
   const SUNAZ=Math.atan2(.72,.69);
-  const YAW=(()=>{ // find the sun in the HDR and turn the sky so it sets over the sea, off to the right
-    const img=A.hdr.image,d=img.data,w=img.width,h=img.height,st=Math.round(d.length/(w*h));let best=-1,bi=0;
-    for(let i=0;i<w*h;i++){const L=d[i*st]*.2126+d[i*st+1]*.7152+d[i*st+2]*.0722;if(L>best){best=L;bi=i}}
-    const px=bi%w,py=Math.floor(bi/w),phi=(px+.5)/w*Math.PI*2,th=(py+.5)/h*Math.PI;
-    const dir=new THREE.Vector3(-Math.cos(phi)*Math.sin(th),Math.cos(th),Math.sin(phi)*Math.sin(th));
-    return {yaw:SUNAZ-Math.atan2(dir.x,dir.z),elev:Math.max(.035,Math.asin(dir.y))}})();
+  const YAW={yaw:-1.4728,elev:.0828}; // where the sun sits in the sky photo (measured from the HDR), turned to set over the sea
   const heroSun=new THREE.Vector3(Math.sin(SUNAZ)*Math.cos(YAW.elev),Math.sin(YAW.elev),Math.cos(SUNAZ)*Math.cos(YAW.elev)).normalize();
   const photoSky=new THREE.Mesh(new THREE.SphereGeometry(6000,64,32),new THREE.MeshBasicMaterial({map:A.photo,side:THREE.BackSide,fog:false,toneMapped:false,depthWrite:false}));
   photoSky.rotation.y=YAW.yaw;photoSky.renderOrder=-1;s.add(photoSky);
   const pmrem=new THREE.PMREMGenerator(r);
-  const hdrScene=new THREE.Scene(),hdrSphere=new THREE.Mesh(new THREE.SphereGeometry(100,64,32),new THREE.MeshBasicMaterial({map:A.hdr,side:THREE.BackSide}));
+  const hdrScene=new THREE.Scene(),hdrSphere=new THREE.Mesh(new THREE.SphereGeometry(100,64,32),new THREE.MeshBasicMaterial({map:A.hdr||A.photo,side:THREE.BackSide}));
   hdrSphere.rotation.y=YAW.yaw;hdrScene.add(hdrSphere);
   const heroEnv=pmrem.fromScene(hdrScene,0,.1,500).texture;
   const horizon=(()=>{const c=cvs(256,128,(x,w,h)=>x.drawImage(A.photo.image,0,0,w,h)).getContext('2d').getImageData(0,61,256,4).data;let rr=0,gg=0,bb=0,n=0;for(let i=0;i<c.length;i+=4){rr+=c[i];gg+=c[i+1];bb+=c[i+2];n++}
@@ -567,7 +576,7 @@ function initWorld(A){
     s.add(new THREE.Mesh(g,foamM))}
   // scanned rocks and shrubs, instanced
   // each mesh in a scanned set becomes its own instanced variant, sized and grounded on its own
-  const scatter=(name,N,pick,cast=false)=>{const src=A.models[name];src.updateMatrixWorld(true);const parts=[];
+  const scatter=(name,N,pick,cast=false)=>{const src=A.models[name];if(!src)return;src.updateMatrixWorld(true);const parts=[];
     src.traverse(m=>{if(!m.isMesh)return;const g=m.geometry.clone();g.applyMatrix4(m.matrixWorld);g.computeBoundingBox();
       const b=g.boundingBox,c=b.getCenter(new THREE.Vector3()),sz=b.getSize(new THREE.Vector3());g.translate(-c.x,-b.min.y,-c.z);
       parts.push({g,mat:m.material,norm:1/Math.max(sz.x,sz.y,sz.z),list:[]})});

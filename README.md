@@ -20,6 +20,7 @@ Then open http://localhost:5340.
 - `vendor/` has Three.js r128 with the example scripts it uses (Sky, Water, GLTFLoader, RGBELoader, Lensflare and the post-processing passes).
 - `assets/tex/` holds the ground, cliff and building textures as WebP. `assets/models/` holds the scanned props as glTF. `assets/sky/` holds the sky photo and its HDR.
 - `assets/img/` has pre-rendered stills. The poster shows straight away, and the 3D fades in over it once it has loaded.
+- Each 3D file is tried three times (at once, after 1 s and after 3 s). If one still fails, the scene uses a stand-in instead: a flat colour for a texture, a drawn sky for the sky photo, or nothing for a prop. So a weak connection never loses the whole flight.
 - `tools/build_publish.py` writes `publish/`, a copy that leaves out the binary models and HDR and loads Three.js and the fonts from CDNs.
 
 To give the hotel a real WhatsApp number, set `WHATSAPP` near the top of the booking script in `index.html`.
